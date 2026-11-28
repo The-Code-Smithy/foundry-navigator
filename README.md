@@ -90,6 +90,9 @@ Announcement features are configurable per player, so each user can enable the f
 - `Alt+Shift+K`: open Configure Controls
 - `Alt+Shift+P`: pause or unpause the game as a GM-friendly alternative to Space
 - `Alt+Shift+W`: announce the controlled token's position, HP, and conditions
+- `Alt+Shift+I`: roll initiative for your character in the current combat
+- `Alt+Shift+S`: start a short rest
+- `Alt+Shift+L`: start a long rest
 - `Enter`: open the current keyboard token's actor sheet
 - `Shift+Enter`: target the current keyboard token
 - `Alt+Shift+T`: target or untarget the hovered token without replacing Foundry's native `T`

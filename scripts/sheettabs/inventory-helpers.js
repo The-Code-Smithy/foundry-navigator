@@ -263,6 +263,13 @@ export async function waitForTargetRegistration(token, tries = 8)
     }
 }
 
+// Both sheets show only a short bonus such as "Init +2", so name the action.
+export function getInitiativeControlLabel(element)
+{
+    const bonus = element?.textContent?.match(/[+\-−]\s*\d+/)?.[0]?.replace(/\s+/g, "").replace("−", "-");
+    return bonus ? `Roll initiative, ${bonus}` : "Roll initiative";
+}
+
 export function getInventoryControlLabel(element)
 {
     if (!(element instanceof HTMLElement)) return "";
@@ -284,6 +291,9 @@ export function getInventoryControlLabel(element)
     {
         return itemName ? `${itemName}. Press Enter to use or roll.` : "Item name. Press Enter to use or roll.";
     }
+
+    // Rollables outside item rows, such as initiative, are labelled elsewhere or keep their own text.
+    if (element.matches(".rollable") && !row) return "";
 
     if (element.matches(".item-image, .rollable"))
     {

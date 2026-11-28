@@ -52,6 +52,9 @@ export function registerGlobalSheetKeyboardRouting({
             ? event.target
             : event.composedPath?.().find(target => target instanceof HTMLElement) ?? null;
 
+        // initiative-and-rest.js handles initiative controls so it can explain a missing combat.
+        if (eventElement?.closest?.("[data-action='roll'][data-type='initiative']")) return;
+
         if (
             (event.key === "Enter" || event.key === " ")
             && !event.ctrlKey

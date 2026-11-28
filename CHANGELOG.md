@@ -2,6 +2,11 @@
 
 - The module author is now listed as The Code Smithy, with info@thecodesmithy.com as the contact address.
 - The changelog link in the module manifest now opens CHANGELOG.md on GitHub.
+- When the GM adds your character to a combat, a window asks whether to roll initiative, with focus on the Roll Initiative button. The roll includes every bonus the character sheet's initiative button uses, and the combat tracker updates with the result. The window closes by itself if the GM rolls for you first. Only the player whose character it is gets asked; the GM never does. Turn it off with the new player setting Prompt to Roll Initiative When Added to Combat.
+- New shortcut `Alt+Shift+I` rolls initiative for your character. It tells you when no combat is running or when you've already rolled.
+- New shortcuts `Alt+Shift+S` and `Alt+Shift+L` start a short or long rest. Focus moves into the rest window, and when the rest finishes you hear your hit points and hit dice.
+- The initiative roll window now opens with focus on Normal, so Enter rolls straight away.
+- The initiative control on both character sheets is now read as "Roll initiative" with its bonus. On the default sheet it was read as "Item image". Pressing Enter on it with no combat running now says why nothing happened.
 
 ### v0.18.1
 

@@ -22,7 +22,8 @@
     "scripts/screenreader.js"
   ],
   "esmodules": [
-    "scripts/sheettabs.js"
+    "scripts/sheettabs.js",
+    "scripts/initiative-and-rest.js"
   ],
   "styles": [
     {

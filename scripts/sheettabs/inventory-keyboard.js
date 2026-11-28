@@ -1,5 +1,9 @@
 import { getInventoryActionContext } from "./inventory-activation.js";
-import { getInventoryControlLabel, isSingleTargetHealingActivity } from "./inventory-helpers.js";
+import {
+    getInitiativeControlLabel,
+    getInventoryControlLabel,
+    isSingleTargetHealingActivity,
+} from "./inventory-helpers.js";
 import {
     getInventoryRowElement,
     getInventoryRowName,
@@ -198,6 +202,11 @@ export function createInventoryKeyboardHandlers({
             {
                 control.tabIndex = 0;
             }
+        }
+
+        for (const control of root.querySelectorAll("[data-action='roll'][data-type='initiative']"))
+        {
+            if (control instanceof HTMLElement) control.setAttribute("aria-label", getInitiativeControlLabel(control));
         }
     }
 
