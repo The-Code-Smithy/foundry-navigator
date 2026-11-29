@@ -247,3 +247,125 @@ test("target picker covers only single-target healing that restores real HP", as
         missing: false,
     });
 });
+
+test("attack count comes from Extra Attack features and does not stack", async ({ page }) =>
+{
+    await gotoBlankPage(page);
+
+    const result = await page.evaluate(async () =>
+    {
+        const { getAttacksPerAttackAction } = await import("/modules/foundry-navigator/scripts/sheettabs/attack-count.js");
+        const feat = (name, identifier = "") => ({ type: "feat", name, system: { identifier } });
+        const actor = (items, fighterLevel = 0) => ({
+            items,
+            classes: fighterLevel ? { fighter: { system: { levels: fighterLevel } } } : {},
+        });
+
+        return {
+            none: getAttacksPerAttackAction(actor([feat("Rage", "rage")])),
+            extraAttack: getAttacksPerAttackAction(actor([feat("Extra Attack", "extra-attack")])),
+            nameOnly: getAttacksPerAttackAction(actor([feat("Extra Attack")])),
+            thirstingBlade: getAttacksPerAttackAction(actor([feat("Thirsting Blade", "thirsting-blade")])),
+            fighter2024: getAttacksPerAttackAction(actor([feat("Extra Attack", "extra-attack"), feat("Two Extra Attacks", "two-extra-attacks")], 11)),
+            fighter2014Level11: getAttacksPerAttackAction(actor([feat("Extra Attack", "extra-attack")], 11)),
+            fighter2014Level20: getAttacksPerAttackAction(actor([feat("Extra Attack", "extra-attack")], 20)),
+            multiclassDoesNotStack: getAttacksPerAttackAction(actor([feat("Extra Attack", "extra-attack"), feat("Extra Attack", "extra-attack")], 5)),
+            notAFeature: getAttacksPerAttackAction(actor([{ type: "weapon", name: "Extra Attack", system: {} }])),
+        };
+    });
+
+    expect(result).toEqual({
+        none: 1,
+        extraAttack: 2,
+        nameOnly: 2,
+        thirstingBlade: 2,
+        fighter2024: 3,
+        fighter2014Level11: 3,
+        fighter2014Level20: 4,
+        multiclassDoesNotStack: 2,
+        notAFeature: 1,
+    });
+});
+
+test("sneak attack is offered for finesse or ranged hits, checked only when the rules allow it", async ({ page }) =>
+{
+    await gotoBlankPage(page);
+
+    const result = await page.evaluate(async () =>
+    {
+        const { getSneakAttackOption } = await import("/modules/foundry-navigator/scripts/sheettabs/sneak-attack.js");
+        const previous = { canvas: globalThis.canvas, CONFIG: globalThis.CONFIG, game: globalThis.game };
+
+        const FRIENDLY = 1;
+        const HOSTILE = -1;
+        const makeToken = (name, disposition, x, y, { statuses = [], hp = { value: 10, max: 10 } } = {}) => ({
+            id: name, name, w: 100, h: 100, center: { x, y },
+            document: { disposition, hidden: false },
+            actor: { statuses: new Set(statuses), system: { attributes: { hp } } },
+        });
+
+        const rogueToken = makeToken("Rogue", FRIENDLY, 50, 50);
+        const rogue = {
+            items: [{ type: "feat", name: "Sneak Attack", system: { identifier: "sneak-attack" } }],
+            classes: { rogue: { system: { levels: 5 } } },
+            getRollData: () => ({ scale: { rogue: { "sneak-attack": { formula: "3d6" } } } }),
+            getActiveTokens: () => [rogueToken],
+        };
+        const weapon = properties => ({ actor: rogue, item: { system: { properties: new Set(properties), type: { value: "simpleM" } } }, attack: { type: { value: "melee" } } });
+        const dagger = weapon(["fin"]);
+        const club = weapon([]);
+        const bow = { actor: rogue, item: { system: { properties: new Set(), type: { value: "simpleR" } } }, attack: { type: { value: "ranged" } } };
+        const roll = advantageMode => ({ options: { advantageMode } });
+
+        const goblin = makeToken("Goblin", HOSTILE, 550, 50);
+        const setScene = placeables => { globalThis.canvas = { tokens: { placeables }, grid: { size: 100 }, scene: { grid: { distance: 5 } } }; };
+        const option = (activity, attackRoll) =>
+        {
+            const found = getSneakAttackOption({ activity, targetToken: goblin, attackRoll });
+            return found ? [found.formula, found.eligible] : null;
+        };
+
+        try
+        {
+            globalThis.CONFIG = { Dice: { D20Roll: { ADV_MODE: { NORMAL: 0, ADVANTAGE: 1, DISADVANTAGE: -1 } } } };
+            globalThis.game = { combat: null };
+
+            setScene([rogueToken, goblin]);
+            const alone = option(dagger, roll(0));
+            const advantage = option(dagger, roll(1));
+            const ranged = option(bow, roll(1));
+            const notFinesse = option(club, roll(1));
+
+            setScene([rogueToken, goblin, makeToken("Fighter", FRIENDLY, 450, 50)]);
+            const allyAdjacent = option(dagger, roll(0));
+            const allyButDisadvantage = option(dagger, roll(-1));
+
+            setScene([rogueToken, goblin, makeToken("Fighter", FRIENDLY, 450, 150)]);
+            const allyDiagonal = option(dagger, roll(0));
+
+            setScene([rogueToken, goblin, makeToken("Fighter", FRIENDLY, 350, 50)]);
+            const allyTwoSquaresAway = option(dagger, roll(0));
+
+            setScene([rogueToken, goblin, makeToken("Fighter", FRIENDLY, 450, 50, { statuses: ["unconscious"] })]);
+            const allyUnconscious = option(dagger, roll(0));
+
+            return { alone, advantage, ranged, notFinesse, allyAdjacent, allyButDisadvantage, allyDiagonal, allyTwoSquaresAway, allyUnconscious };
+        }
+        finally
+        {
+            Object.assign(globalThis, previous);
+        }
+    });
+
+    expect(result).toEqual({
+        alone: ["3d6", false],
+        advantage: ["3d6", true],
+        ranged: ["3d6", true],
+        notFinesse: null,
+        allyAdjacent: ["3d6", true],
+        allyButDisadvantage: ["3d6", false],
+        allyDiagonal: ["3d6", true],
+        allyTwoSquaresAway: ["3d6", false],
+        allyUnconscious: ["3d6", false],
+    });
+});

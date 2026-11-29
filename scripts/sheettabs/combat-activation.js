@@ -7,6 +7,8 @@ import
     waitForTargetRegistration,
 } from "./inventory-helpers.js";
 import { getInventoryActionContext } from "./inventory-activation.js";
+import { getAttacksPerAttackAction } from "./attack-count.js";
+import { addSneakAttackToNextDamageRoll, getSneakAttackOption, markSneakAttackUsed } from "./sneak-attack.js";
 import
 {
     focusDialogControl,
@@ -186,14 +188,33 @@ export function createCombatActivationHandlers({
         return false;
     }
 
+    // The weapon's main attack. A separate bonus-action attack, such as Psychic Blade's,
+    // is offered afterwards instead.
     function getItemAttackActivity(item)
     {
         const activities = item?.system?.activities;
         if (!activities?.filter) return null;
-        return activities.filter(activity =>
+        const attacks = activities.filter(activity =>
             activity?.type === "attack"
             && (activity?.canUse || typeof activity?.rollAttack === "function")
-        )?.[0] ?? null;
+        );
+        return attacks.find(activity => !isBonusActionActivity(activity)) ?? attacks[0] ?? null;
+    }
+
+    function isBonusActionActivity(activity)
+    {
+        return activity?.activation?.type === "bonus";
+    }
+
+    // A bonus-action attack on the same weapon, offered after attacking with it.
+    function getBonusAttackActivity(activity)
+    {
+        if (!activity || isBonusActionActivity(activity)) return null;
+        return activity.item?.system?.activities?.find?.(candidate =>
+            candidate !== activity
+            && candidate?.type === "attack"
+            && isBonusActionActivity(candidate)
+            && typeof candidate?.rollAttack === "function") ?? null;
     }
 
     function getItemUsableActivity(item)
@@ -258,6 +279,38 @@ export function createCombatActivationHandlers({
             });
     }
 
+    async function runAttackActivity(attackActivity, app, itemName, event = null)
+    {
+        const candidates = getActivityTargetCandidates(app, { enemiesOnly: true });
+        if (!candidates.length)
+        {
+            announceNoEnemyTargets();
+        }
+        else
+        {
+            const selectedToken = await showAccessibleTargetPicker({ app, itemName, candidates, debug });
+            if (!selectedToken)
+            {
+                debug("combat action target picker cancelled", {
+                    appId: app?.id,
+                    itemName,
+                });
+                return false;
+            }
+
+            setSingleUserTarget(selectedToken);
+            await waitForTargetRegistration(selectedToken);
+            FN_SHEET_TABS_STATE.pendingAttack = {
+                app,
+                activity: attackActivity,
+                targetToken: selectedToken,
+                itemName,
+            };
+        }
+
+        return triggerAttackActivityFlow(attackActivity, app, event);
+    }
+
     async function activateWeaponItem(item, app, event = null)
     {
         const attackActivity = getItemAttackActivity(item);
@@ -279,34 +332,7 @@ export function createCombatActivationHandlers({
         const itemName = item?.name ?? "";
         if (attackActivity?.rollAttack)
         {
-            const candidates = getActivityTargetCandidates(app, { enemiesOnly: true });
-            if (!candidates.length)
-            {
-                announceNoEnemyTargets();
-            }
-            else
-            {
-                const selectedToken = await showAccessibleTargetPicker({ app, itemName, candidates, debug });
-                if (!selectedToken)
-                {
-                    debug("combat action target picker cancelled", {
-                        appId: app?.id,
-                        itemName,
-                    });
-                    return false;
-                }
-
-                setSingleUserTarget(selectedToken);
-                await waitForTargetRegistration(selectedToken);
-                FN_SHEET_TABS_STATE.pendingAttack = {
-                    app,
-                    activity: attackActivity,
-                    targetToken: selectedToken,
-                    itemName,
-                };
-            }
-
-            return triggerAttackActivityFlow(attackActivity, app, event);
+            return runAttackActivity(attackActivity, app, itemName, event);
         }
 
         if (item?.type === "spell")
@@ -357,9 +383,11 @@ export function createCombatActivationHandlers({
         return true;
     }
 
-    async function promptCombatTurnWeaponSelection(app, actor)
+    // force opens the picker even when the start-of-turn picker is turned off, as the
+    // attack shortcut and follow-up attacks do.
+    async function promptCombatTurnWeaponSelection(app, actor, { force = false, selectedItemId = null, intro = null } = {})
     {
-        if (!isCombatTurnWeaponSelectorEnabled()) return false;
+        if (!force && !isCombatTurnWeaponSelectorEnabled()) return false;
         const actions = getCombatTurnActionChoices(actor);
         if (!actions.length)
         {
@@ -367,6 +395,7 @@ export function createCombatActivationHandlers({
                 appId: app?.id,
                 actorName: actor?.name,
             });
+            if (force) globalThis.FoundryNavigatorAnnounce?.assertive?.(`${actor?.name ?? "This character"} has no equipped weapons to attack with.`);
             return false;
         }
 
@@ -374,10 +403,190 @@ export function createCombatActivationHandlers({
             actorName: actor?.name,
             weapons: actions,
             debug,
+            selectedItemId: selectedItemId ?? FN_SHEET_TABS_STATE.lastTurnWeaponId,
+            intro,
         });
         if (!item) return false;
 
+        FN_SHEET_TABS_STATE.lastTurnWeaponId = item.id;
         return activateWeaponItem(item, app, null);
+    }
+
+    // -----------------------------------------------------------------------
+    // Extra attacks: counts keyboard attacks made on the character's own turn, and
+    // offers the next one while the Attack action has attacks left.
+    // -----------------------------------------------------------------------
+
+    function getActivityActor(activity)
+    {
+        return activity?.actor ?? activity?.item?.actor ?? null;
+    }
+
+    function getTurnAttackState(actor)
+    {
+        const combat = game.combat;
+        if (!combat?.started || !actor || combat.combatant?.actor?.id !== actor.id) return null;
+
+        const key = `${combat.id}:${combat.round}:${combat.turn}`;
+        if (FN_SHEET_TABS_STATE.turnAttacks?.key !== key)
+        {
+            FN_SHEET_TABS_STATE.turnAttacks = { key, made: 0, max: getAttacksPerAttackAction(actor), prompting: false };
+        }
+        return FN_SHEET_TABS_STATE.turnAttacks;
+    }
+
+    function noteTurnAttackMade(activity)
+    {
+        const state = getTurnAttackState(getActivityActor(activity));
+        if (!state) return;
+        if (isBonusActionActivity(activity))
+        {
+            state.bonusAttackUsed = true;
+            return;
+        }
+        state.made += 1;
+        if (getBonusAttackActivity(activity)) state.bonusAttackSource = activity;
+    }
+
+    function showAttackAgainPrompt({ actorName, next, max })
+    {
+        return showFollowUpAttackPrompt({
+            title: `Attack ${next} of ${max}`,
+            message: `${actorName ?? "Your character"} can attack ${max} times with the Attack action. Make attack ${next}?`,
+            confirmLabel: "Attack Again",
+            declineLabel: "Done",
+        });
+    }
+
+    function showFollowUpAttackPrompt({ title, message, confirmLabel, declineLabel })
+    {
+        return new Promise(resolve =>
+        {
+            const dialog = document.createElement("dialog");
+            dialog.className = "application fn-attack-again";
+            dialog.setAttribute("aria-labelledby", "fn-attack-again-title");
+            dialog.setAttribute("aria-describedby", "fn-attack-again-message");
+            dialog.innerHTML = `
+                <header class="window-header">
+                    <h1 class="window-title" id="fn-attack-again-title">${foundry.utils.escapeHTML(title)}</h1>
+                    <button type="button" class="header-control icon fa-solid fa-xmark" data-action="close" aria-label="Close Window"></button>
+                </header>
+                <form class="window-content standard-form" method="dialog">
+                    <p id="fn-attack-again-message">${foundry.utils.escapeHTML(message)}</p>
+                    <footer class="form-footer">
+                        <button type="submit" value="attack" class="default">${foundry.utils.escapeHTML(confirmLabel)}</button>
+                        <button type="button" data-action="done">${foundry.utils.escapeHTML(declineLabel)}</button>
+                    </footer>
+                </form>
+            `;
+
+            dialog.addEventListener("close", () =>
+            {
+                dialog.remove();
+                resolve(dialog.returnValue === "attack");
+            });
+            for (const button of dialog.querySelectorAll('[data-action="close"], [data-action="done"]'))
+            {
+                button.addEventListener("click", () => dialog.close("done"));
+            }
+            dialog.addEventListener("cancel", event =>
+            {
+                event.preventDefault();
+                dialog.close("done");
+            });
+
+            document.body.append(dialog);
+            dialog.showModal();
+            makeCombatDialogDraggable(dialog, { debug });
+            requestAnimationFrame(() => dialog.querySelector('button[value="attack"]')?.focus());
+        });
+    }
+
+    async function getRenderedActorSheet(actor)
+    {
+        const app = actor?.sheet;
+        if (!app) return null;
+        if (!app.rendered) await app.render(true);
+
+        for (let tries = 0; tries < 20; tries++)
+        {
+            const root = getApplicationElement(app, app.element);
+            if (root instanceof HTMLElement && isRenderedElement(root))
+            {
+                setActiveActorSheet(app, root);
+                return app;
+            }
+            await new Promise(resolve => setTimeout(resolve, 100));
+        }
+        return app;
+    }
+
+    // Called once an attack is fully resolved: a miss, a hit whose damage was applied,
+    // or a hit whose damage was cancelled.
+    function finishTurnAttack(activity)
+    {
+        if (game.user?.isGM || !isCombatTunnelEnabled()) return;
+        // A bonus attack is the last attack of the turn.
+        if (isBonusActionActivity(activity)) return;
+
+        const actor = getActivityActor(activity);
+        const state = getTurnAttackState(actor);
+        if (!state || state.made < 1 || state.prompting) return;
+
+        state.prompting = true;
+        // Lets focus return to the sheet before the prompt takes it.
+        setTimeout(async () =>
+        {
+            try
+            {
+                if (state.made < state.max)
+                {
+                    const next = state.made + 1;
+                    const attackAgain = await showAttackAgainPrompt({ actorName: actor.name, next, max: state.max });
+                    if (getTurnAttackState(actor) !== state) return;
+                    if (attackAgain)
+                    {
+                        const app = await getRenderedActorSheet(actor);
+                        const attacked = app
+                            ? await promptCombatTurnWeaponSelection(app, actor, { force: true, intro: `Attack ${next} of ${state.max}.` })
+                            : false;
+                        // The next attack offers the bonus attack when it finishes.
+                        if (attacked) return;
+                    }
+                }
+                else if (state.max > 1)
+                {
+                    globalThis.FoundryNavigatorAnnounce?.polite?.(`All ${state.max} attacks made.`);
+                }
+
+                await offerBonusAttack(actor, state);
+            }
+            finally
+            {
+                state.prompting = false;
+            }
+        }, 300);
+    }
+
+    async function offerBonusAttack(actor, state)
+    {
+        const source = state.bonusAttackSource;
+        const bonusActivity = getBonusAttackActivity(source);
+        if (!bonusActivity || state.bonusAttackUsed || state.bonusAttackOffered) return;
+        state.bonusAttackOffered = true;
+
+        const itemName = source.item?.name ?? "your weapon";
+        const activityName = bonusActivity.name || "Bonus Attack";
+        const accepted = await showFollowUpAttackPrompt({
+            title: "Bonus Action Attack",
+            message: `${actor.name} can use a bonus action for ${itemName}: ${activityName}. Make it?`,
+            confirmLabel: activityName,
+            declineLabel: "Skip",
+        });
+        if (!accepted || getTurnAttackState(actor) !== state) return;
+
+        const app = await getRenderedActorSheet(actor);
+        if (app) await runAttackActivity(bonusActivity, app, `${itemName}, ${activityName}`, null);
     }
 
     function stageConsumableTargetApplication({ app, activity, targetToken, itemName })
@@ -528,13 +737,24 @@ export function createCombatActivationHandlers({
         return itemId ? { itemId, selector } : null;
     }
 
-    function openAttackResultDialog({ activity, targetToken, hit, rollTotal })
+    function openAttackResultDialog({ activity, targetToken, hit, rollTotal, roll = null })
     {
+        noteTurnAttackMade(activity);
         const targetName = targetToken?.name ?? "Target";
         const ac = getTargetArmorClass(targetToken);
+        const sneakAttack = hit ? getSneakAttackOption({ activity, targetToken, attackRoll: roll }) : null;
         const dialog = document.createElement("dialog");
         dialog.className = "application fn-attack-result";
         dialog.setAttribute("aria-label", hit ? `Hit ${targetName}` : `Missed ${targetName}`);
+        dialog.setAttribute("aria-describedby", sneakAttack ? "fn-attack-result-summary fn-attack-result-sneak" : "fn-attack-result-summary");
+        const sneakAttackMarkup = sneakAttack
+            ? `
+                <label class="fn-attack-result__sneak">
+                    <input type="checkbox" name="fn-sneak-attack"${sneakAttack.eligible ? " checked" : ""}>
+                    <span id="fn-attack-result-sneak">Add Sneak Attack, ${foundry.utils.escapeHTML(sneakAttack.formula)}. ${foundry.utils.escapeHTML(sneakAttack.reason)}</span>
+                </label>
+            `
+            : "";
 
         const summary = hit
             ? `Hit ${foundry.utils.escapeHTML(targetName)} with ${rollTotal} against AC ${Number.isFinite(ac) ? ac : "unknown"}.`
@@ -546,7 +766,8 @@ export function createCombatActivationHandlers({
                 <button type="button" class="header-control icon fa-solid fa-xmark" data-action="close" aria-label="Close Window"></button>
             </header>
             <form class="window-content standard-form" method="dialog">
-                <p>${summary}</p>
+                <p id="fn-attack-result-summary">${summary}</p>
+                ${sneakAttackMarkup}
                 <footer class="form-footer">
                     ${hit ? '<button type="button" class="default" data-action="roll-damage" autofocus>Roll Damage</button>' : ""}
                     <button type="button" data-action="close"${hit ? "" : " autofocus"}>${hit ? "Cancel" : "Close"}</button>
@@ -571,22 +792,39 @@ export function createCombatActivationHandlers({
             dialog.querySelector('[data-action="roll-damage"]')?.addEventListener("click", () =>
             {
                 const previousWindowIds = new Set(getVisibleApplicationElements().map(getApplicationIdentity).filter(Boolean));
+                const addSneakAttack = !!sneakAttack && !!dialog.querySelector('input[name="fn-sneak-attack"]')?.checked;
                 dialog.close("roll-damage");
                 if (typeof activity?.rollDamage === "function")
                 {
+                    const removeSneakAttack = addSneakAttack ? addSneakAttackToNextDamageRoll(activity, sneakAttack.formula) : null;
                     setPendingRollApplication({
                         activity,
                         targetToken,
                         itemName: activity?.item?.name ?? "",
                     });
-                    void activity.rollDamage({});
+                    // A cancelled damage roll still ends the attack.
+                    void Promise.resolve(activity.rollDamage({})).then(rolls =>
+                    {
+                        removeSneakAttack?.();
+                        if (rolls?.length)
+                        {
+                            if (addSneakAttack) markSneakAttackUsed();
+                            return;
+                        }
+                        FN_SHEET_TABS_STATE.pendingRollApplication = null;
+                        finishTurnAttack(activity);
+                    }).catch(() =>
+                    {
+                        removeSneakAttack?.();
+                        finishTurnAttack(activity);
+                    });
                     focusActivationResult(previousWindowIds, {
                         originatingApp: FN_SHEET_TABS_STATE.activeApp,
                         debug,
                         getApplicationElement,
                         announceContext: {
                             type: "damage-roll",
-                            itemName: activity?.item?.name ?? "",
+                            itemName: addSneakAttack ? `${activity?.item?.name ?? ""} with Sneak Attack` : activity?.item?.name ?? "",
                             targetName,
                         },
                     });
@@ -606,6 +844,7 @@ export function createCombatActivationHandlers({
                 clearUserTargets();
                 restoreLastAttackControlFocus();
             }
+            if (dialog.returnValue !== "roll-damage") finishTurnAttack(activity);
         });
         document.body.append(dialog);
         dialog.showModal();
@@ -617,7 +856,7 @@ export function createCombatActivationHandlers({
         requestAnimationFrame(() =>
         {
             const btn = dialog.querySelector(
-                hit ? '[data-action="roll-damage"]' : '[data-action="close"]'
+                hit ? '[data-action="roll-damage"]' : '.form-footer [data-action="close"]'
             );
             btn?.focus({ preventScroll: false });
         });
@@ -709,6 +948,8 @@ export function createCombatActivationHandlers({
         activateWeaponItem,
         openAttackResultDialog,
         promoteConsumableTargetToRollApplication,
+        finishTurnAttack,
+        getRenderedActorSheet,
         promptCombatTurnWeaponSelection,
         restoreLastAttackControlFocus,
     };

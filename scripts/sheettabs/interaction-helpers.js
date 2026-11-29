@@ -344,17 +344,20 @@ function enhanceCombatActionChoiceAnnouncements(dialog, actions)
     });
 }
 
-export function showAccessibleWeaponPicker({ actorName, weapons, debug = null })
+export function showAccessibleWeaponPicker({ actorName, weapons, debug = null, selectedItemId = null, intro = null })
 {
     return new Promise(resolve =>
     {
         const dialog = document.createElement("dialog");
         dialog.className = "application fn-weapon-picker";
-        dialog.setAttribute("aria-label", actorName ? `Choose weapon for ${actorName}` : "Choose weapon");
+        const pickerLabel = actorName ? `Choose weapon for ${actorName}` : "Choose weapon";
+        // The intro, such as "Attack 2 of 2.", goes first so it is heard when the picker opens.
+        dialog.setAttribute("aria-label", intro ? `${intro} ${pickerLabel}` : pickerLabel);
 
+        const selectedIndex = Math.max(0, weapons.findIndex(item => item.id === selectedItemId));
         const actionMarkup = weapons.map((item, index) =>
         {
-            const checked = index === 0 ? ' checked="checked"' : "";
+            const checked = index === selectedIndex ? ' checked="checked"' : "";
             const safeName = foundry.utils.escapeHTML(item.name ?? "Unknown action");
             const kind = item?.type === "spell" ? " spell" : item?.type === "weapon" ? " weapon" : "";
             const equipped = item?.type === "weapon" && item?.system?.equipped === true ? " equipped" : "";
@@ -386,7 +389,7 @@ export function showAccessibleWeaponPicker({ actorName, weapons, debug = null })
                 <button type="button" class="header-control icon fa-solid fa-xmark" data-action="close" aria-label="Close Window"></button>
             </header>
             <form class="window-content standard-form fn-weapon-picker__form" method="dialog">
-                <p>Select an equipped weapon for this turn.</p>
+                <p>${foundry.utils.escapeHTML(intro ? `${intro} Select a weapon.` : "Select an equipped weapon for this turn.")}</p>
                 <fieldset class="fn-weapon-picker__list">
                     ${actionMarkup}
                 </fieldset>
@@ -434,7 +437,7 @@ export function showAccessibleWeaponPicker({ actorName, weapons, debug = null })
 
         requestAnimationFrame(() =>
         {
-            const firstChoice = dialog.querySelector('input[name="fn-combat-action-choice"]');
+            const firstChoice = dialog.querySelector('input[name="fn-combat-action-choice"]:checked');
             if (firstChoice instanceof HTMLElement)
             {
                 firstChoice.focus({ preventScroll: false });

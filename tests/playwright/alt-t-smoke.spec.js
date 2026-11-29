@@ -1560,3 +1560,336 @@ test("the short rest shortcut opens the rest window and reports when it finishes
     await expect.poll(() => getAnnouncements(page), { timeout: 15000 })
         .toContainEqual(expect.stringMatching(new RegExp(`^Short rest finished for ${TEST_ACTOR_NAME}\\.`)));
 });
+
+test("during combat, target lists offer only enemies in the combat tracker", async ({ page, browser }) =>
+{
+    const { gmContext, gmPage } = await openGmAndTester(page, browser);
+    const getTargets = () => page.evaluate(async () =>
+    {
+        const { getActivityTargetCandidates } = await import("/modules/foundry-navigator/scripts/sheettabs/inventory-helpers.js");
+        const app = { document: game.user.character };
+        const names = candidates => candidates.map(candidate => candidate.token.name).sort();
+        return {
+            attack: names(getActivityTargetCandidates(app, { enemiesOnly: true })),
+            consumable: names(getActivityTargetCandidates(app, { preferSelf: true })),
+        };
+    });
+
+    try
+    {
+        await setInitiativePrompt(page, false);
+
+        // The goblin is on the map but not in the fight.
+        await addToCombat(gmPage, [TEST_ACTOR_NAME]);
+        await expect.poll(() => page.evaluate(() => game.combat?.combatants.size ?? 0)).toBe(1);
+        const heroOnly = await getTargets();
+        expect(heroOnly.attack).toEqual([]);
+        expect(heroOnly.consumable).not.toContain("Test Goblin");
+        expect(heroOnly.consumable).toEqual(expect.arrayContaining(["Test Ally", "Tester The Brave"]));
+
+        await addToCombat(gmPage, ["Test Goblin"]);
+        await expect.poll(() => page.evaluate(() => game.combat?.combatants.size ?? 0)).toBe(2);
+        expect((await getTargets()).attack).toEqual(["Test Goblin"]);
+    }
+    finally
+    {
+        await setInitiativePrompt(page, true).catch(() => undefined);
+        await endAllCombats(gmPage).catch(() => undefined);
+        await gmContext.close();
+    }
+});
+
+// ---------------------------------------------------------------------------
+// Extra Attack and Sneak Attack
+// ---------------------------------------------------------------------------
+
+const setGoblinArmorClass = (gmPage, value) => gmPage.evaluate(async armorClass =>
+{
+    const goblin = canvas.tokens.placeables.find(token => token.name === "Test Goblin").actor;
+    const previous = goblin.system.attributes.ac.flat ?? null;
+    const previousCalc = goblin.system.attributes.ac.calc;
+    await goblin.update({ "system.attributes.ac.calc": "flat", "system.attributes.ac.flat": armorClass });
+    return { flat: previous, calc: previousCalc };
+}, value);
+
+const restoreGoblinArmorClass = (gmPage, saved) => gmPage.evaluate(async ({ flat, calc }) =>
+{
+    const goblin = canvas.tokens.placeables.find(token => token.name === "Test Goblin").actor;
+    await goblin.update({ "system.attributes.ac.calc": calc, "system.attributes.ac.flat": flat });
+}, saved);
+
+const addTesterItems = (gmPage, items) => gmPage.evaluate(async ({ name, items }) =>
+{
+    const actor = game.actors.getName(name);
+    const created = await actor.createEmbeddedDocuments("Item", items);
+    return created.map(item => item.id);
+}, { name: TEST_ACTOR_NAME, items });
+
+const removeTesterItems = (gmPage, ids) => gmPage.evaluate(async ({ name, ids }) =>
+{
+    const actor = game.actors.getName(name);
+    await actor.deleteEmbeddedDocuments("Item", ids.filter(id => actor.items.has(id)));
+}, { name: TEST_ACTOR_NAME, ids });
+
+// Weapon picker, target picker, Normal roll, then closes the "Attack Missed" window.
+async function makeMissedAttack(page, weaponName = null)
+{
+    const weaponPicker = page.locator(".fn-weapon-picker__form").filter({ visible: true }).last();
+    await expect(weaponPicker).toBeVisible({ timeout: 25000 });
+    if (weaponName) await weaponPicker.getByRole("radio", { name: new RegExp(`^${weaponName}`) }).check();
+    await weaponPicker.locator('button[type="submit"]').click();
+    await finishMissedAttack(page);
+}
+
+// Target picker, Normal roll, then closes the "Attack Missed" window.
+async function finishMissedAttack(page)
+{
+    const targetPicker = await expectTargetPickerReady(page);
+    await targetPicker.locator('button[type="submit"]').click();
+    await rollFromInitiativeWindowLike(page);
+
+    const result = page.locator(".fn-attack-result");
+    await expect(result.locator(".window-title")).toHaveText("Attack Missed", { timeout: 25000 });
+    await expect(result.getByRole("button", { name: "Close", exact: true })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(result).toHaveCount(0);
+}
+
+// Attack roll windows focus Normal; Enter rolls.
+async function rollFromInitiativeWindowLike(page)
+{
+    const normalButton = page.locator(".application.roll-configuration").getByRole("button", { name: /normal/i });
+    await expect(normalButton).toBeFocused({ timeout: 25000 });
+    await page.keyboard.press("Enter");
+}
+
+test("Extra Attack offers a second attack on the player's turn, then stops", async ({ page, browser }) =>
+{
+    const { gmContext, gmPage } = await openGmAndTester(page, browser);
+    // Armor Class 0 makes any total a hit.
+    const savedArmorClass = await setGoblinArmorClass(gmPage, 0);
+    const startingHp = 50;
+    await setTokenHp(gmPage, "Test Goblin", startingHp, startingHp);
+    const itemIds = await addTesterItems(gmPage, [{ name: "Extra Attack", type: "feat", system: { identifier: "extra-attack" } }]);
+
+    try
+    {
+        // First attack hits, and the offer comes once the GM has applied the damage.
+        await startCombatWithTesterFirst(gmPage);
+        const weaponPicker = page.locator(".fn-weapon-picker__form").filter({ visible: true }).last();
+        await expect(weaponPicker).toBeVisible({ timeout: 25000 });
+        await weaponPicker.locator('button[type="submit"]').click();
+        const targetPicker = await expectTargetPickerReady(page);
+        await targetPicker.locator('button[type="submit"]').click();
+        await rollFromInitiativeWindowLike(page);
+        const result = page.locator(".fn-attack-result");
+        await expect(result.locator(".window-title")).toHaveText("Attack Hit", { timeout: 25000 });
+        await page.keyboard.press("Enter");
+        const damageNormal = page.locator(".application.roll-configuration").getByRole("button", { name: /normal/i });
+        await expect(damageNormal).toBeVisible({ timeout: 25000 });
+        await damageNormal.click();
+        await expect.poll(() => getTokenHp(gmPage, "Test Goblin"), { timeout: 15000 }).toBeLessThan(startingHp);
+
+        // Second attack misses.
+        await setGoblinArmorClass(gmPage, 99);
+
+        const prompt = page.locator(".fn-attack-again");
+        await expect(prompt.locator(".window-title")).toHaveText("Attack 2 of 2", { timeout: 25000 });
+        await expect(prompt.getByRole("button", { name: "Attack Again" })).toBeFocused();
+        await page.keyboard.press("Enter");
+
+        await expect(page.locator(".fn-weapon-picker")).toHaveAttribute("aria-label", `Attack 2 of 2. Choose weapon for ${TEST_ACTOR_NAME}`, { timeout: 25000 });
+        await makeMissedAttack(page);
+
+        await expect.poll(() => getAnnouncements(page), { timeout: 15000 }).toContain("All 2 attacks made.");
+        await page.waitForTimeout(1000);
+        await expect(page.locator(".fn-attack-again")).toHaveCount(0);
+    }
+    finally
+    {
+        await endAllCombats(gmPage).catch(() => undefined);
+        await removeTesterItems(gmPage, itemIds).catch(() => undefined);
+        await restoreGoblinArmorClass(gmPage, savedArmorClass).catch(() => undefined);
+        await setTokenHp(gmPage, "Test Goblin", startingHp, startingHp).catch(() => undefined);
+        await gmContext.close();
+    }
+});
+
+test("a character without Extra Attack is not offered a second attack", async ({ page, browser }) =>
+{
+    const { gmContext, gmPage } = await openGmAndTester(page, browser);
+    const savedArmorClass = await setGoblinArmorClass(gmPage, 99);
+
+    try
+    {
+        await startCombatWithTesterFirst(gmPage);
+        await makeMissedAttack(page);
+        await page.waitForTimeout(1500);
+        await expect(page.locator(".fn-attack-again")).toHaveCount(0);
+    }
+    finally
+    {
+        await endAllCombats(gmPage).catch(() => undefined);
+        await restoreGoblinArmorClass(gmPage, savedArmorClass).catch(() => undefined);
+        await gmContext.close();
+    }
+});
+
+test("the attack shortcut adds Sneak Attack dice to a finesse hit with advantage", async ({ page, browser }) =>
+{
+    const { gmContext, gmPage } = await openGmAndTester(page, browser);
+    const savedArmorClass = await setGoblinArmorClass(gmPage, 0);
+    const startingHp = 50;
+    await setTokenHp(gmPage, "Test Goblin", startingHp, startingHp);
+    const itemIds = await addTesterItems(gmPage, [
+        { name: "Sneak Attack", type: "feat", system: { identifier: "sneak-attack" } },
+        { name: "Rogue", type: "class", system: { identifier: "rogue", levels: 1 } },
+        {
+            name: "Test Dagger",
+            type: "weapon",
+            system: {
+                type: { value: "simpleM", baseItem: "dagger" },
+                properties: ["fin", "lgt", "thr"],
+                equipped: true,
+                damage: { base: { number: 1, denomination: 4, types: ["piercing"] } },
+                activities: {
+                    dnd5eactivity000: { _id: "dnd5eactivity000", type: "attack", attack: { type: { value: "melee", classification: "weapon" } }, damage: { includeBase: true, parts: [] } },
+                },
+            },
+        },
+    ]);
+
+    try
+    {
+        await page.keyboard.press("Alt+Shift+KeyX");
+        const weaponPicker = page.locator(".fn-weapon-picker__form").filter({ visible: true }).last();
+        await expect(weaponPicker).toBeVisible({ timeout: 25000 });
+        await weaponPicker.getByRole("radio", { name: /^Test Dagger/ }).check();
+        await weaponPicker.locator('button[type="submit"]').click();
+
+        const targetPicker = await expectTargetPickerReady(page);
+        await targetPicker.locator('button[type="submit"]').click();
+        await page.locator(".application.roll-configuration").getByRole("button", { name: "Advantage", exact: true }).click({ timeout: 25000 });
+
+        const result = page.locator(".fn-attack-result");
+        await expect(result.locator(".window-title")).toHaveText("Attack Hit", { timeout: 25000 });
+        const sneakAttack = result.getByRole("checkbox", { name: /^Add Sneak Attack, 1d6\. You had advantage\./ });
+        await expect(sneakAttack).toBeChecked();
+        await expect(result.getByRole("button", { name: "Roll Damage" })).toBeFocused();
+        await page.keyboard.press("Enter");
+
+        const damageNormal = page.locator(".application.roll-configuration").getByRole("button", { name: /normal/i });
+        await expect(damageNormal).toBeVisible({ timeout: 25000 });
+        await damageNormal.click();
+
+        await expect.poll(() => page.evaluate(() =>
+            game.messages.contents.findLast(message => message.type === "damage")?.rolls?.[0]?.formula ?? ""), { timeout: 15000 })
+            .toMatch(/1d4.*1d6/);
+        const damage = await getLastRollTotal(page, "damage");
+        await expect.poll(() => getTokenHp(gmPage, "Test Goblin"), { timeout: 15000 }).toBe(startingHp - damage);
+    }
+    finally
+    {
+        await removeTesterItems(gmPage, itemIds).catch(() => undefined);
+        await restoreGoblinArmorClass(gmPage, savedArmorClass).catch(() => undefined);
+        await setTokenHp(gmPage, "Test Goblin", startingHp, startingHp).catch(() => undefined);
+        await gmContext.close();
+    }
+});
+
+// Built like the Player's Handbook Psychic Blade: a main attack and a bonus-action attack.
+const TEST_PSYCHIC_BLADE = {
+    name: "Test Psychic Blade",
+    type: "weapon",
+    system: {
+        type: { value: "simpleM", baseItem: "" },
+        properties: ["fin", "thr"],
+        equipped: true,
+        damage: { base: { number: 1, denomination: 6, types: ["psychic"] } },
+        activities: {
+            dnd5eactivity000: {
+                _id: "dnd5eactivity000", type: "attack", activation: { type: "action" },
+                attack: { type: { value: "melee", classification: "weapon" } }, damage: { includeBase: true, parts: [] },
+            },
+            dnd5eactivity001: {
+                _id: "dnd5eactivity001", type: "attack", name: "Bonus Attack", activation: { type: "bonus" },
+                attack: { type: { value: "melee", classification: "weapon" } },
+                damage: { includeBase: false, parts: [{ number: 1, denomination: 4, types: ["psychic"] }] },
+            },
+        },
+    },
+};
+
+const getLastAttackActivityId = page => page.evaluate(() =>
+    game.messages.contents.findLast(message => message.type === "attack")?.system?.activity?.id ?? null);
+
+test("a weapon with a bonus-action attack offers it after the Attack action's attacks", async ({ page, browser }) =>
+{
+    const { gmContext, gmPage } = await openGmAndTester(page, browser);
+    const savedArmorClass = await setGoblinArmorClass(gmPage, 99);
+    const itemIds = await addTesterItems(gmPage, [
+        { name: "Extra Attack", type: "feat", system: { identifier: "extra-attack" } },
+        TEST_PSYCHIC_BLADE,
+    ]);
+
+    try
+    {
+        await startCombatWithTesterFirst(gmPage);
+        await makeMissedAttack(page, "Test Psychic Blade");
+        expect(await getLastAttackActivityId(page)).toBe("dnd5eactivity000");
+
+        // Extra Attack comes first, with the blade still selected.
+        const prompt = page.locator(".fn-attack-again");
+        await expect(prompt.locator(".window-title")).toHaveText("Attack 2 of 2", { timeout: 25000 });
+        await page.keyboard.press("Enter");
+        await expect(page.locator(".fn-weapon-picker").getByRole("radio", { name: /^Test Psychic Blade/ })).toBeChecked({ timeout: 25000 });
+        await makeMissedAttack(page);
+
+        // Then the bonus-action attack.
+        await expect(prompt.locator(".window-title")).toHaveText("Bonus Action Attack", { timeout: 25000 });
+        await expect(prompt.locator("p")).toHaveText(`${TEST_ACTOR_NAME} can use a bonus action for Test Psychic Blade: Bonus Attack. Make it?`);
+        await expect(prompt.getByRole("button", { name: "Bonus Attack" })).toBeFocused();
+        await page.keyboard.press("Enter");
+        await finishMissedAttack(page);
+        expect(await getLastAttackActivityId(page)).toBe("dnd5eactivity001");
+
+        // Nothing more this turn.
+        await page.waitForTimeout(1500);
+        await expect(page.locator(".fn-attack-again")).toHaveCount(0);
+    }
+    finally
+    {
+        await endAllCombats(gmPage).catch(() => undefined);
+        await removeTesterItems(gmPage, itemIds).catch(() => undefined);
+        await restoreGoblinArmorClass(gmPage, savedArmorClass).catch(() => undefined);
+        await gmContext.close();
+    }
+});
+
+test("skipping the bonus-action attack ends the turn's attacks", async ({ page, browser }) =>
+{
+    const { gmContext, gmPage } = await openGmAndTester(page, browser);
+    const savedArmorClass = await setGoblinArmorClass(gmPage, 99);
+    const itemIds = await addTesterItems(gmPage, [TEST_PSYCHIC_BLADE]);
+
+    try
+    {
+        await startCombatWithTesterFirst(gmPage);
+        await makeMissedAttack(page, "Test Psychic Blade");
+
+        const prompt = page.locator(".fn-attack-again");
+        await expect(prompt.locator(".window-title")).toHaveText("Bonus Action Attack", { timeout: 25000 });
+        await page.keyboard.press("Escape");
+        await expect(prompt).toHaveCount(0);
+        await page.waitForTimeout(1500);
+        await expect(page.locator(".fn-attack-again, .fn-target-picker")).toHaveCount(0);
+        expect(await getLastAttackActivityId(page)).toBe("dnd5eactivity000");
+    }
+    finally
+    {
+        await endAllCombats(gmPage).catch(() => undefined);
+        await removeTesterItems(gmPage, itemIds).catch(() => undefined);
+        await restoreGoblinArmorClass(gmPage, savedArmorClass).catch(() => undefined);
+        await gmContext.close();
+    }
+});

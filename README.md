@@ -93,6 +93,7 @@ Announcement features are configurable per player, so each user can enable the f
 - `Alt+Shift+I`: roll initiative for your character in the current combat
 - `Alt+Shift+S`: start a short rest
 - `Alt+Shift+L`: start a long rest
+- `Alt+Shift+X`: open the weapon picker to make an attack
 - `Enter`: open the current keyboard token's actor sheet
 - `Shift+Enter`: target the current keyboard token
 - `Alt+Shift+T`: target or untarget the hovered token without replacing Foundry's native `T`

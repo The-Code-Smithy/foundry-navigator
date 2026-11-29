@@ -20,6 +20,7 @@ export function registerSheetTabBootstrap({
     registerFocusedItemUseIntercept,
     promptCombatTurnWeaponSelection,
     openActorSheetForCombatant,
+    getRenderedActorSheet,
 })
 {
     const isNavigatorKeybindingsEnabled = () => game.settings.get(FN_MODULE_ID, "enableNavigatorKeybindings") !== false;
@@ -38,7 +39,46 @@ export function registerSheetTabBootstrap({
                 return true;
             },
         });
+
+        game.keybindings.register(FN_MODULE_ID, "attackWithWeapon", {
+            name: "Attack",
+            hint: "Opens the weapon picker to make an attack, such as one granted by Action Surge, Haste, or a bonus action. Default: Alt+Shift+X.",
+            editable: [{ key: "KeyX", modifiers: ["Alt", "Shift"] }],
+            onDown: () =>
+            {
+                if (!isNavigatorKeybindingsEnabled()) return false;
+                void openAttackPickerFromHotkey();
+                return true;
+            },
+        });
     });
+
+    // The character whose turn it is when that is yours, otherwise your selected
+    // token's actor or your assigned character.
+    function getAttackingActor()
+    {
+        const turnActor = game.combat?.started ? game.combat.combatant?.actor : null;
+        if (turnActor?.isOwner && !game.user?.isGM) return turnActor;
+
+        const controlledActor = canvas?.tokens?.controlled?.[0]?.actor;
+        if (controlledActor?.isOwner) return controlledActor;
+        return game.user?.character?.isOwner ? game.user.character : null;
+    }
+
+    async function openAttackPickerFromHotkey()
+    {
+        if (document.querySelector("dialog[open].fn-weapon-picker, dialog[open].fn-target-picker, dialog[open].fn-attack-again")) return;
+
+        const actor = getAttackingActor();
+        if (!actor)
+        {
+            globalThis.FoundryNavigatorAnnounce?.assertive?.("No character is available to attack with.");
+            return;
+        }
+
+        const app = await getRenderedActorSheet(actor);
+        if (app) await promptCombatTurnWeaponSelection(app, actor, { force: true });
+    }
 
     Hooks.once("ready", () =>
     {
@@ -124,6 +164,7 @@ export function registerSheetTabBootstrap({
             targetToken: pending.targetToken,
             hit,
             rollTotal,
+            roll,
         });
 
         FN_SHEET_TABS_STATE.pendingAttack = null;

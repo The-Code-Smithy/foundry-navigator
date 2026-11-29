@@ -223,6 +223,8 @@ function debugSheetMarkup(root, app, requestedTabId = null)
 const {
     activateInventoryControl,
     activateWeaponItem,
+    finishTurnAttack,
+    getRenderedActorSheet,
     openAttackResultDialog,
     promoteConsumableTargetToRollApplication,
     promptCombatTurnWeaponSelection,
@@ -265,6 +267,7 @@ const {
     handleRollDamageHook,
 } = createRollApplicationHandlers({
     debug: debugSheetTabs,
+    finishTurnAttack,
     restoreLastAttackControlFocus,
 });
 
@@ -746,4 +749,5 @@ registerSheetTabBootstrap({
     registerFocusedItemUseIntercept,
     promptCombatTurnWeaponSelection,
     openActorSheetForCombatant,
+    getRenderedActorSheet,
 });

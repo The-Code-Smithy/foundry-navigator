@@ -180,11 +180,24 @@ export function getTokenDistance(sourceToken, candidateToken)
     return Number.isFinite(pixels) ? Math.round((pixels / size) * distancePerGrid) : null;
 }
 
+// The token ids in the combat running on this scene, or null when there is none.
+function getSceneCombatTokenIds()
+{
+    const sceneId = canvas?.scene?.id;
+    const combat = globalThis.game?.combats?.find?.(candidate =>
+        candidate.combatants?.size && (candidate.scene?.id ?? sceneId) === sceneId && candidate.active)
+        ?? globalThis.game?.combats?.find?.(candidate =>
+            candidate.combatants?.size && (candidate.scene?.id ?? sceneId) === sceneId);
+    if (!combat) return null;
+    return new Set(combat.combatants.map(combatant => combatant.tokenId).filter(Boolean));
+}
+
 export function getActivityTargetCandidates(app, { preferSelf = false, enemiesOnly = false, excludeEnemies = false } = {})
 {
     if (!canvas?.tokens?.placeables?.length) return [];
 
     const sourceToken = getSceneActorToken(app);
+    const combatTokenIds = getSceneCombatTokenIds();
     return canvas.tokens.placeables
         .filter(token => token?.document && token.actor)
         .filter(token => !token.document.hidden)
@@ -222,7 +235,12 @@ export function getActivityTargetCandidates(app, { preferSelf = false, enemiesOn
         {
             // Only enemies are dropped when defeated: allies at 0 HP must stay
             // listed so they can still be healed.
-            if (disposition === "enemy") return !excludeEnemies && !isTokenDefeated(token);
+            if (disposition === "enemy")
+            {
+                // During combat, enemies elsewhere on the map are not part of the fight.
+                if (combatTokenIds && !combatTokenIds.has(token.id)) return false;
+                return !excludeEnemies && !isTokenDefeated(token);
+            }
             return !enemiesOnly;
         })
         .sort((left, right) =>
