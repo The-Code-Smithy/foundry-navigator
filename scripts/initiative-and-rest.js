@@ -294,7 +294,7 @@ Hooks.once("init", () =>
     game.keybindings.register(MODULE_ID, "shortRest", {
         name: "Short Rest",
         hint: "Opens the short rest window for your character, where hit dice can be spent.",
-        editable: [{ key: "KeyS", modifiers: ["Alt", "Shift"] }],
+        editable: [{ key: "KeyN", modifiers: ["Alt", "Shift"] }],
         onDown: () =>
         {
             if (!areKeybindingsEnabled()) return false;

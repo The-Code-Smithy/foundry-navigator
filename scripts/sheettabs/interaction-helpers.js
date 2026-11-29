@@ -1,5 +1,16 @@
 import { isRenderedElement } from "./tab-helpers.js";
 
+// Foundry runs its own shortcuts, such as Tab cycling through tokens, unless focus is
+// on a form field. Marking whatever has focus inside the module's dialogs keeps Tab
+// and Shift+Tab moving through the dialog, including from Description toggles and
+// the close button.
+document.addEventListener("focusin", event =>
+{
+    const target = event.target;
+    if (!(target instanceof HTMLElement) || !target.closest('dialog[class*="fn-"]')) return;
+    target.dataset.keyboardFocus ??= "true";
+}, true);
+
 function getScreenReaderAnnouncer(preferredMode = "assertive")
 {
     const announcer = globalThis.FoundryNavigatorAnnounce ?? {};

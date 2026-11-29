@@ -1551,7 +1551,7 @@ test("the short rest shortcut opens the rest window and reports when it finishes
     await joinAsTester(page);
     await recordAnnouncements(page);
 
-    await page.keyboard.press("Alt+Shift+KeyS");
+    await page.keyboard.press("Alt+Shift+KeyN");
     const restWindow = page.locator(".application.rest");
     await expect(restWindow).toBeVisible({ timeout: 25000 });
     await expect.poll(() => restWindow.evaluate(element => element.contains(document.activeElement))).toBe(true);
@@ -1890,6 +1890,62 @@ test("skipping the bonus-action attack ends the turn's attacks", async ({ page, 
         await endAllCombats(gmPage).catch(() => undefined);
         await removeTesterItems(gmPage, itemIds).catch(() => undefined);
         await restoreGoblinArmorClass(gmPage, savedArmorClass).catch(() => undefined);
+        await gmContext.close();
+    }
+});
+
+test("Tab and Shift+Tab stay inside the weapon picker from a Description toggle", async ({ page, browser }) =>
+{
+    const { gmContext, gmPage } = await openGmAndTester(page, browser);
+    const itemIds = await addTesterItems(gmPage, [{
+        name: "Aaa Described Dagger",
+        type: "weapon",
+        system: {
+            type: { value: "simpleM", baseItem: "dagger" },
+            properties: ["fin"],
+            equipped: true,
+            description: { value: "<p>A dagger with a description.</p>" },
+            damage: { base: { number: 1, denomination: 4, types: ["piercing"] } },
+            activities: {
+                dnd5eactivity000: { _id: "dnd5eactivity000", type: "attack", attack: { type: { value: "melee", classification: "weapon" } }, damage: { includeBase: true, parts: [] } },
+            },
+        },
+    }]);
+    const focusIsInPicker = () => page.evaluate(() => !!document.activeElement?.closest(".fn-weapon-picker"));
+
+    try
+    {
+        await page.keyboard.press("Alt+Shift+KeyX");
+        const picker = page.locator(".fn-weapon-picker");
+        const firstChoice = picker.getByRole("radio", { name: /^Aaa Described Dagger/ });
+        await expect(firstChoice).toBeFocused({ timeout: 25000 });
+
+        await page.keyboard.press("Tab");
+        const description = picker.locator("summary").first();
+        await expect(description).toBeFocused();
+
+        await page.keyboard.press("Tab");
+        expect(await focusIsInPicker()).toBe(true);
+
+        await description.focus();
+        await page.keyboard.press("Shift+Tab");
+        await expect(firstChoice).toBeFocused();
+
+        // The window's close button sits outside the form.
+        // Foundry cycles through tokens on Tab when it thinks no form field has focus.
+        const getControlled = () => page.evaluate(() => canvas.tokens.controlled.map(token => token.id));
+        const controlledBefore = await getControlled();
+        await picker.getByRole("button", { name: "Close Window" }).focus();
+        await page.keyboard.press("Tab");
+        expect(await focusIsInPicker()).toBe(true);
+        expect(await getControlled()).toEqual(controlledBefore);
+
+        await page.keyboard.press("Escape");
+        await expect(picker).toHaveCount(0);
+    }
+    finally
+    {
+        await removeTesterItems(gmPage, itemIds).catch(() => undefined);
         await gmContext.close();
     }
 });
