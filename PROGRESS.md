@@ -1,12 +1,12 @@
 # Foundry Navigator - Progress Notes
 
-Last updated: 2026-11-05. This is a handoff file so work can resume after a folder move or laptop reload. Planned features live in `BACKLOG.md`; released changes live in `CHANGELOG.md`.
+Last updated: 2026-11-29. This is a handoff file so work can resume after a folder move or laptop reload. Planned features live in `BACKLOG.md`; released changes live in `CHANGELOG.md`.
 
 ## Current state
 
-- v0.18.2 is prepared on `main` and waits for the user to publish its GitHub release. It changes only the author metadata. v0.18.1 was released on 2026-11-07 from `main`. The release workflow attached `module.json` and `module.zip`. v0.17.2 was never released, so the release before it was v0.17.1, the last one supporting Foundry v13.
+- v0.19.0 is prepared on the `initiative-and-rest` branch: initiative prompts and shortcut, rest shortcuts, Extra Attack and bonus-action attacks, Sneak Attack, combat-only enemy targets, and Tab staying inside module windows. It absorbs the unreleased v0.18.2 (author metadata). Merge to `main` and publish the GitHub release when the user is ready. v0.18.1 was released on 2026-11-07 from `main`. The release workflow attached `module.json` and `module.zip`. v0.17.2 was never released, so the release before it was v0.17.1, the last one supporting Foundry v13.
 - `test-world-seed` was merged into `main` for the release. Run `git status` and `git log` for what is committed.
-- The full suite passes 36 of 36 on Foundry 14.370 with dnd5e 6.0.6 and Tidy 5e 14.4.1. The 20 tests that existed at the time also passed on 14.369.
+- The full suite passes 52 of 52 on Foundry 14.370 with dnd5e 6.0.6 and Tidy 5e 14.4.1 (Chromium only; Firefox is not tested yet). An earlier set of 20 tests also passed on 14.369.
 
 ## Current focus
 
@@ -16,7 +16,7 @@ Next session plan, set by the user on 2026-11-07, in this order:
 2. Accessible D&D 5e level-up, the current priority in `BACKLOG.md`.
 3. Keyboard area-effect placement. The feasibility notes are in `BACKLOG.md`.
 
-v0.18.2 (author metadata only) is held on `main` until more fixes or features are ready; add them to its changelog section. The 14.370 test instance on port 30001 is stopped, so start it before running the suite.
+Initiative, rests and attack follow-ups were moved ahead of this plan on 2026-11-28 and are done in v0.19.0. Test speed is now urgent: the browser suite takes about 7 minutes. The 14.370 test instance on port 30001 is stopped, so start it before running the suite.
 
 The v0.18.1 fixes are listed in `CHANGELOG.md`. The main install has them, and the user checked everything by hand on 2026-11-07 except a real screen reader. Publishing a GitHub release is what triggers the release workflow.
 

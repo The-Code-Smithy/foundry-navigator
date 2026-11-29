@@ -229,6 +229,7 @@ export function getRollTotalValue(roll)
 
 export function createRollApplicationHandlers({
     debug,
+    finishTurnAttack,
     restoreLastAttackControlFocus,
 })
 {
@@ -348,6 +349,7 @@ export function createRollApplicationHandlers({
                 applyPath,
             });
             restoreLastAttackControlFocus();
+            if (pending.activity?.type === "attack") finishTurnAttack?.(pending.activity);
         }
         catch (error)
         {
@@ -359,6 +361,7 @@ export function createRollApplicationHandlers({
             });
             restoreLastAttackControlFocus();
             announceApplicationFailure(pending.targetToken.name, isHealingRoll);
+            if (pending.activity?.type === "attack") finishTurnAttack?.(pending.activity);
         }
     }
 
