@@ -8,9 +8,7 @@
 // This deletes every actor, scene, combat, and chat message in the world, so it
 // refuses to run against any other world.
 const { chromium } = require("@playwright/test");
-
-const BASE_URL = process.env.FOUNDRY_URL ?? "http://localhost:30000";
-const TEST_WORLD_ID = "foundry-navigator-tests";
+const { FOUNDRY_URL: BASE_URL, TEST_WORLD_ID } = require("../test-environment");
 const GM_USER_NAME = "Gamemaster";
 
 async function assertTestWorldActive()
@@ -151,10 +149,13 @@ async function seedWorld({ testWorldId })
         actors: game.actors.map(actor => actor.name),
         weapons: character.items.filter(item => item.type === "weapon").map(item => item.name),
         tokens: scene.tokens.size,
+        // What the running server loaded, to catch a manifest changed since it started.
+        module: (({ version, esmodules, scripts, styles }) => ({ version, esmodules: [...esmodules], scripts: [...scripts], styles: [...styles] }))(game.modules.get("foundry-navigator")),
     };
 }
 
-(async () =>
+// Seeds the world and returns a summary of what it created.
+async function seedTestWorld()
 {
     await assertTestWorldActive();
 
@@ -163,15 +164,24 @@ async function seedWorld({ testWorldId })
     {
         const page = await browser.newPage();
         await joinAsGamemaster(page);
-        const summary = await page.evaluate(seedWorld, { testWorldId: TEST_WORLD_ID });
-        console.log("Seeded test world:", JSON.stringify(summary, null, 2));
+        return await page.evaluate(seedWorld, { testWorldId: TEST_WORLD_ID });
     }
     finally
     {
         await browser.close();
     }
-})().catch(error =>
+}
+
+module.exports = { seedTestWorld, assertTestWorldActive };
+
+// Run directly with `npm run test:seed`.
+if (require.main === module)
 {
-    console.error(error.message);
-    process.exitCode = 1;
-});
+    seedTestWorld()
+        .then(summary => console.log("Seeded test world:", JSON.stringify(summary, null, 2)))
+        .catch(error =>
+        {
+            console.error(error.message);
+            process.exitCode = 1;
+        });
+}

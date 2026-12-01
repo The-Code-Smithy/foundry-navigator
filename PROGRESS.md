@@ -16,7 +16,7 @@ Next session plan, set by the user on 2026-11-07, in this order:
 2. Accessible D&D 5e level-up, the Now cards on the Trello board.
 3. Keyboard area-effect placement. The feasibility notes are on its Trello card.
 
-Initiative, rests and attack follow-ups were moved ahead of this plan on 2026-11-28 and are done in v0.19.0. Test speed is now urgent: the browser suite takes about 7 minutes. The 14.370 test instance on port 30001 is stopped, so start it before running the suite.
+Initiative, rests and attack follow-ups were moved ahead of this plan on 2026-11-28 and are done in v0.19.0. Test speed is now urgent: the browser suite took 6.1 minutes on 2026-12-01, mostly logging in. The speed-up work is tracked on the Trello board: the spec split and Playwright starting Foundry are done; sharing logged-in pages, Node logic tests and targeted runs are next.
 
 The v0.18.1 fixes are listed in `CHANGELOG.md`. The main install has them, and the user checked everything by hand on 2026-11-07 except a real screen reader. Publishing a GitHub release is what triggers the release workflow.
 
@@ -43,15 +43,18 @@ The v0.18.1 fixes are listed in `CHANGELOG.md`. The main install has them, and t
 
 ## Running the tests
 
-1. Launch the `foundry-navigator-tests` world from Foundry's Setup screen. Setup has an admin password, so this step is manual.
-2. Leave it at the join screen, with nobody logged in as Gamemaster.
-3. Run `npm run test:foundry`, which reseeds the world and then runs everything.
+Run `npm test`. It does everything:
 
-Tests run headless. Add `--headed` to watch a run. If Playwright reports a missing browser, run `npx playwright install chromium`.
+1. Copies the module files from the repo into the test install, so the tests never run stale code.
+2. Starts the 14.370 test instance with the test world, unless one is already running at port 30001. Run `npm run test:server` in another terminal to keep one running and skip Foundry's startup on every run.
+3. Reseeds the world, and stops if the running instance loaded an older `module.json` than the repo's. Foundry reads the manifest only at startup, so restart the instance after changing it.
+4. Runs the tests.
 
-The 14.370 test instance can be started with the test world in one step, with no Setup screen: from `C:\foundry\14370`, run `node main.js --dataPath=C:\foundry\data-14.370 --port=30001 --world=foundry-navigator-tests`.
+To run part of the suite, name the files: `npx playwright test attacks healing`. Set `FN_SKIP_SEED=1` to skip the reseed, and `FN_BROWSER_LOGS=1` to see the browser console. Tests run headless; add `--headed` to watch. If Playwright reports a missing browser, run `npx playwright install chromium`.
 
-To target another install, in PowerShell: `$env:FOUNDRY_URL = "http://localhost:30001"; npm run test:foundry`
+The paths and port are in `tests/test-environment.js` and can be overridden with `FOUNDRY_URL`, `FOUNDRY_APP_PATH` and `FOUNDRY_DATA_PATH`. The setup refuses to use the real Foundry data folder.
+
+The browser specs are split by area (`shortcuts`, `announcements`, `combat-tunnel`, `attacks`, `healing`, `initiative-and-rest`), with shared helpers in `tests/playwright/support/`.
 
 ### Rebuilding the test world
 
@@ -65,7 +68,7 @@ The world's contents come from `tests/seed/seed-world.js`, so only an empty worl
 
 - The seed deletes every actor, scene, combat, and chat message in the world. It refuses to run on any other world.
 - Never run the suite against a real campaign. The combat test permanently changes the character.
-- The installed module at `%LOCALAPPDATA%\FoundryVTT\Data\modules\foundry-navigator` is a plain copy, not a link to this repo. After changing `scripts/` or `styles/`, copy over the release files (`module.json`, `scripts`, `styles`, `README.md`, `README.html`, `CHANGELOG.md`, `LICENSE`), or the tests will run old code. Replacing the folder with a junction was proposed but not done.
+- The main install at `%LOCALAPPDATA%\FoundryVTT\Data\modules\foundry-navigator` is a plain copy, not a link to this repo. Test runs update only the test install, so copy the release files (`module.json`, `scripts`, `styles`, `README.md`, `README.html`, `CHANGELOG.md`, `LICENSE`) to the main install when the user wants to try a change.
 
 ## Foundry 14.370
 
@@ -75,8 +78,3 @@ The world's contents come from `tests/seed/seed-world.js`, so only an empty worl
 - System Node was updated to 24.22.2, and the suite passes on 14.370 with it. Stay on the 24.x line: the newest Node LTS is 26, and Foundry v14 is documented for Node 24.
 - The main install was upgraded to 14.370 on 2026-11-05. The installer went over the old version and kept all worlds and data. It runs its own bundled Node 24.22.1, which includes the 24.22.1 security release, so it doesn't use system Node.
 - The main install's `options.json` had `upnp: true` when checked.
-
-## Ideas not started
-
-- Fast Node tests that don't need Foundry, for logic such as target filtering and keybinding migration.
-- Having Playwright start Foundry itself, so the manual launch step goes away.

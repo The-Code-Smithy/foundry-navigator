@@ -8,8 +8,8 @@
   },
   "scripts": {
     "test": "playwright test",
-    "test:seed": "node tests/seed/seed-world.js",
-    "test:foundry": "npm run test:seed && playwright test"
+    "test:server": "node tests/start-test-server.js",
+    "test:seed": "node tests/seed/seed-world.js"
   },
   "keywords": [],
   "author": "The Code Smithy <info@thecodesmithy.com>",
