@@ -16,7 +16,7 @@ Next session plan, set by the user on 2026-11-07, in this order:
 2. Accessible D&D 5e level-up, the Now cards on the Trello board.
 3. Keyboard area-effect placement. The feasibility notes are on its Trello card.
 
-Initiative, rests and attack follow-ups were moved ahead of this plan on 2026-11-28 and are done in v0.19.0. Test speed is now urgent: the browser suite took 6.1 minutes on 2026-12-01, mostly logging in. The speed-up work is tracked on the Trello board: the spec split and Playwright starting Foundry are done; sharing logged-in pages, Node logic tests and targeted runs are next.
+Initiative, rests and attack follow-ups were moved ahead of this plan on 2026-11-28 and are done in v0.19.0. On 2026-12-01 the test suite was sped up: the browser suite went from 6.1 minutes to about 2.4 by logging in once per run, and the logic tests moved to Node, where they take about 1 second. See Running the tests.
 
 The v0.18.1 fixes are listed in `CHANGELOG.md`. The main install has them, and the user checked everything by hand on 2026-11-07 except a real screen reader. Publishing a GitHub release is what triggers the release workflow.
 
@@ -43,18 +43,20 @@ The v0.18.1 fixes are listed in `CHANGELOG.md`. The main install has them, and t
 
 ## Running the tests
 
-Run `npm test`. It does everything:
+Run `npm test`. It runs the Node unit tests in `tests/unit` (about 1 second, no Foundry needed; `npm run test:unit` runs only these), then the browser suite (`npm run test:browser`), which:
 
 1. Copies the module files from the repo into the test install, so the tests never run stale code.
 2. Starts the 14.370 test instance with the test world, unless one is already running at port 30001. Run `npm run test:server` in another terminal to keep one running and skip Foundry's startup on every run.
 3. Reseeds the world, and stops if the running instance loaded an older `module.json` than the repo's. Foundry reads the manifest only at startup, so restart the instance after changing it.
 4. Runs the tests.
 
-To run part of the suite, name the files: `npx playwright test attacks healing`. Set `FN_SKIP_SEED=1` to skip the reseed, and `FN_BROWSER_LOGS=1` to see the browser console. Tests run headless; add `--headed` to watch. If Playwright reports a missing browser, run `npx playwright install chromium`.
+The player and the GM log in once and stay logged in for the whole browser run. Before each test, the fixtures in `tests/playwright/support/fixtures.js` close windows, clear the module's in-memory state, reset its player settings and dice, and clear targets. Server-side changes (HP, items, combats, Armor Class) are still each test's to undo in its `finally` block. A test that needs no GM connected asks for the `noGm` fixture.
+
+To run part of the suite, name the files: `npx playwright test attacks healing`. `npm run test:failed` reruns only the tests that failed last time. Set `FN_SKIP_SEED=1` to skip the reseed, and `FN_BROWSER_LOGS=1` to see the browser console. Tests run headless; add `--headed` to watch. If Playwright reports a missing browser, run `npx playwright install chromium`.
 
 The paths and port are in `tests/test-environment.js` and can be overridden with `FOUNDRY_URL`, `FOUNDRY_APP_PATH` and `FOUNDRY_DATA_PATH`. The setup refuses to use the real Foundry data folder.
 
-The browser specs are split by area (`shortcuts`, `announcements`, `combat-tunnel`, `attacks`, `healing`, `initiative-and-rest`), with shared helpers in `tests/playwright/support/`.
+The browser specs are split by area (`shortcuts`, `announcements`, `combat-tunnel`, `attacks`, `healing`, `initiative-and-rest`, `item-use-intercept`), with shared helpers in `tests/playwright/support/`.
 
 ### Rebuilding the test world
 

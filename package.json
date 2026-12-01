@@ -7,7 +7,10 @@
     "test": "tests"
   },
   "scripts": {
-    "test": "playwright test",
+    "test": "npm run test:unit && playwright test",
+    "test:unit": "node --require ./tests/unit/load-module-scripts.js --test \"tests/unit/*.test.js\"",
+    "test:browser": "playwright test",
+    "test:failed": "playwright test --last-failed",
     "test:server": "node tests/start-test-server.js",
     "test:seed": "node tests/seed/seed-world.js"
   },
