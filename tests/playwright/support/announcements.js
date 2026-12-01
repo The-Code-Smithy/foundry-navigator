@@ -10,11 +10,14 @@ async function recordAnnouncements(page)
         for (const [id, level] of [["fn-aria-live-polite", "polite"], ["fn-aria-live-assertive", "assertive"]])
         {
             const region = document.getElementById(id);
-            new MutationObserver(() =>
+            const observer = new MutationObserver(() =>
             {
                 const text = region.textContent.trim();
                 if (text) globalThis.__fnAnnouncements.push({ level, text });
-            }).observe(region, { childList: true, characterData: true, subtree: true });
+            });
+            observer.observe(region, { childList: true, characterData: true, subtree: true });
+            // The fixtures disconnect these before the next test.
+            (globalThis.__fnTestObservers ??= []).push(observer);
         }
     });
 }
@@ -32,8 +35,9 @@ async function recordTurnAlerts(page)
         const region = document.getElementById("fn-aria-live-assertive");
         if (!region) throw new Error("assertive live region missing");
         globalThis.__fnAssertiveLog = [];
-        new MutationObserver(() => globalThis.__fnAssertiveLog.push(region.textContent.trim()))
-            .observe(region, { childList: true, characterData: true, subtree: true });
+        const observer = new MutationObserver(() => globalThis.__fnAssertiveLog.push(region.textContent.trim()));
+        observer.observe(region, { childList: true, characterData: true, subtree: true });
+        (globalThis.__fnTestObservers ??= []).push(observer);
     });
 }
 

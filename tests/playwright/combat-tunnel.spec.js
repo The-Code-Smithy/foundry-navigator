@@ -1,6 +1,6 @@
 // The combat tunnel: weapon and target pickers, focus through the attack, and damage applied by the GM.
 const { test, expect, TEST_ACTOR_NAME } = require("./support/fixtures");
-const { joinAsTester, openGmPage, openGmAndTester } = require("./support/session");
+const { joinAsTester, prepareGmAndTester } = require("./support/session");
 const { recordAnnouncements, recordTurnAlerts, getTurnAlerts, expectNoEnemiesAnnounced } = require("./support/announcements");
 const { startCombatWithTesterFirst, addToCombat, endAllCombats, setInitiativePrompt, expectNoTurnPrompt, countOpenActorSheets } = require("./support/combat");
 const { SHEETS, BOTH_SHEETS, setCharacterSheetClass, openSheetTab } = require("./support/sheets");
@@ -144,9 +144,9 @@ test("target lists on the seeded scene match the real tokens", async ({ page }) 
     ]);
 });
 
-test("during combat, target lists offer only enemies in the combat tracker", async ({ page, browser }) =>
+test("during combat, target lists offer only enemies in the combat tracker", async ({ page, gmPage }) =>
 {
-    const { gmContext, gmPage } = await openGmAndTester(page, browser);
+    await prepareGmAndTester(page, gmPage);
 
     try
     {
@@ -168,7 +168,6 @@ test("during combat, target lists offer only enemies in the combat tracker", asy
     {
         await setInitiativePrompt(page, true).catch(() => undefined);
         await endAllCombats(gmPage).catch(() => undefined);
-        await gmContext.close();
     }
 });
 
@@ -210,9 +209,8 @@ test("combat turn attacks announce when no living enemies remain", async ({ page
 
 for (const sheetKind of BOTH_SHEETS)
 {
-    test(`a full keyboard attack damages an unowned token through the connected GM${sheetKind.suffix}`, async ({ page, browser }) =>
+    test(`a full keyboard attack damages an unowned token through the connected GM${sheetKind.suffix}`, async ({ page, gmPage }) =>
     {
-        const { gmContext, gmPage } = await openGmPage(browser);
         const startingHp = 50;
 
         try
@@ -232,14 +230,12 @@ for (const sheetKind of BOTH_SHEETS)
         finally
         {
             await setTokenHp(gmPage, "Test Goblin", 7, 7).catch(() => undefined);
-            await gmContext.close();
         }
     });
 }
 
-test("combat turn prompts and alerts reach only the player whose turn it is", async ({ page, browser }) =>
+test("combat turn prompts and alerts reach only the player whose turn it is", async ({ page, gmPage }) =>
 {
-    const { gmContext, gmPage } = await openGmPage(browser);
 
     try
     {
@@ -269,11 +265,10 @@ test("combat turn prompts and alerts reach only the player whose turn it is", as
     finally
     {
         await gmPage.evaluate(() => game.combat?.delete()).catch(() => undefined);
-        await gmContext.close();
     }
 });
 
-test("a hit with no GM connected tells the player damage was not applied", async ({ page }) =>
+test("a hit with no GM connected tells the player damage was not applied", async ({ page, noGm }) =>
 {
     const message = "Damage was not applied to Test Goblin. Ask your GM to apply it.";
 

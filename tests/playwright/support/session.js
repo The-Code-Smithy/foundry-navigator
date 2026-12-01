@@ -1,5 +1,6 @@
-// Joining the test world as the player or the GM.
-const { test, expect, TEST_USER_NAME, TEST_ACTOR_NAME, skipFirstRunDialog } = require("./fixtures");
+// Joining the test world as the player or the GM. The fixtures in fixtures.js
+// log in once per run; in a test, joinAsTester only confirms the game is ready.
+const { expect, TEST_USER_NAME, TEST_ACTOR_NAME } = require("./fixtures");
 const { recordAnnouncements } = require("./announcements");
 const { endAllCombats } = require("./combat");
 
@@ -22,6 +23,9 @@ async function waitForGameReady(page)
 
 async function joinAsTester(page)
 {
+    const alreadyInGame = await page.evaluate(() => Boolean(window.game?.ready && window.canvas?.ready)).catch(() => false);
+    if (alreadyInGame) return;
+
     for (let attempt = 0; attempt < 3; attempt++)
     {
         await page.goto("/join");
@@ -87,30 +91,17 @@ async function joinAsGamemaster(page)
     await waitForGameReady(page);
 }
 
-// Opens a second browser for the GM. Close the returned context when done.
-async function openGmPage(browser)
+// No combat running, and the player's announcements recorded.
+async function prepareGmAndTester(page, gmPage)
 {
-    const gmContext = await browser.newContext({ baseURL: test.info().project.use.baseURL });
-    const gmPage = await gmContext.newPage();
-    await skipFirstRunDialog(gmPage);
-    await joinAsGamemaster(gmPage);
-    return { gmContext, gmPage };
-}
-
-// GM first, with no combat running, then the player with announcements recorded.
-async function openGmAndTester(page, browser)
-{
-    const { gmContext, gmPage } = await openGmPage(browser);
     await endAllCombats(gmPage);
     await joinAsTester(page);
     await recordAnnouncements(page);
-    return { gmContext, gmPage };
 }
 
 module.exports = {
     waitForGameReady,
     joinAsTester,
     joinAsGamemaster,
-    openGmPage,
-    openGmAndTester,
+    prepareGmAndTester,
 };

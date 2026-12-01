@@ -1,6 +1,6 @@
 // Healing with potions and spells, on the player's own token and on a downed ally.
 const { test, expect, TEST_ACTOR_NAME } = require("./support/fixtures");
-const { joinAsTester, openGmPage } = require("./support/session");
+const { joinAsTester } = require("./support/session");
 const { BOTH_SHEETS } = require("./support/sheets");
 const { setTokenHp, getTokenHp, getLastRollTotal, getPotionQuantity, getSpellSlots } = require("./support/world");
 const { POTION, CURE_WOUNDS, useHealingItemOn } = require("./support/flows");
@@ -41,9 +41,8 @@ for (const sheetKind of BOTH_SHEETS)
 
 for (const [label, healingItem] of [["potion", POTION], ["healing spell", CURE_WOUNDS]])
 {
-    test(`a ${label} heals a downed ally through the connected GM`, async ({ page, browser }) =>
+    test(`a ${label} heals a downed ally through the connected GM`, async ({ page, gmPage }) =>
     {
-        const { gmContext, gmPage } = await openGmPage(browser);
         const allyName = "Test Downed Ally";
 
         try
@@ -61,7 +60,6 @@ for (const [label, healingItem] of [["potion", POTION], ["healing spell", CURE_W
         finally
         {
             await setTokenHp(gmPage, allyName, 0, 7).catch(() => undefined);
-            await gmContext.close();
         }
     });
 }

@@ -1,6 +1,6 @@
 // Extra Attack, bonus-action attacks, Sneak Attack, and the attack shortcut's weapon picker.
 const { test, expect, TEST_ACTOR_NAME } = require("./support/fixtures");
-const { openGmAndTester } = require("./support/session");
+const { prepareGmAndTester } = require("./support/session");
 const { getAnnouncements } = require("./support/announcements");
 const { startCombatWithTesterFirst, endAllCombats } = require("./support/combat");
 const { setTokenHp, getTokenHp, setGoblinArmorClass, restoreGoblinArmorClass, addTesterItems, removeTesterItems, getLastRollTotal, getLastAttackActivityId } = require("./support/world");
@@ -43,9 +43,9 @@ const TEST_PSYCHIC_BLADE = {
     },
 };
 
-test("Extra Attack offers a second attack on the player's turn, then stops", async ({ page, browser }) =>
+test("Extra Attack offers a second attack on the player's turn, then stops", async ({ page, gmPage }) =>
 {
-    const { gmContext, gmPage } = await openGmAndTester(page, browser);
+    await prepareGmAndTester(page, gmPage);
     // Armor Class 0 makes any total a hit.
     const savedArmorClass = await setGoblinArmorClass(gmPage, 0);
     const startingHp = 50;
@@ -91,13 +91,12 @@ test("Extra Attack offers a second attack on the player's turn, then stops", asy
         await removeTesterItems(gmPage, itemIds).catch(() => undefined);
         await restoreGoblinArmorClass(gmPage, savedArmorClass).catch(() => undefined);
         await setTokenHp(gmPage, "Test Goblin", startingHp, startingHp).catch(() => undefined);
-        await gmContext.close();
     }
 });
 
-test("a character without Extra Attack is not offered a second attack", async ({ page, browser }) =>
+test("a character without Extra Attack is not offered a second attack", async ({ page, gmPage }) =>
 {
-    const { gmContext, gmPage } = await openGmAndTester(page, browser);
+    await prepareGmAndTester(page, gmPage);
     const savedArmorClass = await setGoblinArmorClass(gmPage, 99);
 
     try
@@ -111,13 +110,12 @@ test("a character without Extra Attack is not offered a second attack", async ({
     {
         await endAllCombats(gmPage).catch(() => undefined);
         await restoreGoblinArmorClass(gmPage, savedArmorClass).catch(() => undefined);
-        await gmContext.close();
     }
 });
 
-test("the attack shortcut adds Sneak Attack dice to a finesse hit with advantage", async ({ page, browser }) =>
+test("the attack shortcut adds Sneak Attack dice to a finesse hit with advantage", async ({ page, gmPage }) =>
 {
-    const { gmContext, gmPage } = await openGmAndTester(page, browser);
+    await prepareGmAndTester(page, gmPage);
     const savedArmorClass = await setGoblinArmorClass(gmPage, 0);
     const startingHp = 50;
     await setTokenHp(gmPage, "Test Goblin", startingHp, startingHp);
@@ -161,13 +159,12 @@ test("the attack shortcut adds Sneak Attack dice to a finesse hit with advantage
         await removeTesterItems(gmPage, itemIds).catch(() => undefined);
         await restoreGoblinArmorClass(gmPage, savedArmorClass).catch(() => undefined);
         await setTokenHp(gmPage, "Test Goblin", startingHp, startingHp).catch(() => undefined);
-        await gmContext.close();
     }
 });
 
-test("a weapon with a bonus-action attack offers it after the Attack action's attacks", async ({ page, browser }) =>
+test("a weapon with a bonus-action attack offers it after the Attack action's attacks", async ({ page, gmPage }) =>
 {
-    const { gmContext, gmPage } = await openGmAndTester(page, browser);
+    await prepareGmAndTester(page, gmPage);
     const savedArmorClass = await setGoblinArmorClass(gmPage, 99);
     const itemIds = await addTesterItems(gmPage, [EXTRA_ATTACK, TEST_PSYCHIC_BLADE]);
 
@@ -201,13 +198,12 @@ test("a weapon with a bonus-action attack offers it after the Attack action's at
         await endAllCombats(gmPage).catch(() => undefined);
         await removeTesterItems(gmPage, itemIds).catch(() => undefined);
         await restoreGoblinArmorClass(gmPage, savedArmorClass).catch(() => undefined);
-        await gmContext.close();
     }
 });
 
-test("skipping the bonus-action attack ends the turn's attacks", async ({ page, browser }) =>
+test("skipping the bonus-action attack ends the turn's attacks", async ({ page, gmPage }) =>
 {
-    const { gmContext, gmPage } = await openGmAndTester(page, browser);
+    await prepareGmAndTester(page, gmPage);
     const savedArmorClass = await setGoblinArmorClass(gmPage, 99);
     const itemIds = await addTesterItems(gmPage, [TEST_PSYCHIC_BLADE]);
 
@@ -229,13 +225,12 @@ test("skipping the bonus-action attack ends the turn's attacks", async ({ page, 
         await endAllCombats(gmPage).catch(() => undefined);
         await removeTesterItems(gmPage, itemIds).catch(() => undefined);
         await restoreGoblinArmorClass(gmPage, savedArmorClass).catch(() => undefined);
-        await gmContext.close();
     }
 });
 
-test("Tab and Shift+Tab stay inside the weapon picker from a Description toggle", async ({ page, browser }) =>
+test("Tab and Shift+Tab stay inside the weapon picker from a Description toggle", async ({ page, gmPage }) =>
 {
-    const { gmContext, gmPage } = await openGmAndTester(page, browser);
+    await prepareGmAndTester(page, gmPage);
     const itemIds = await addTesterItems(gmPage, [testDagger("Aaa Described Dagger", {
         properties: ["fin"],
         description: { value: "<p>A dagger with a description.</p>" },
@@ -275,6 +270,5 @@ test("Tab and Shift+Tab stay inside the weapon picker from a Description toggle"
     finally
     {
         await removeTesterItems(gmPage, itemIds).catch(() => undefined);
-        await gmContext.close();
     }
 });

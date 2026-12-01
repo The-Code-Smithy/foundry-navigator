@@ -1,6 +1,6 @@
 // Initiative prompts and shortcut, the sheet's initiative control, and the rest shortcuts.
 const { test, expect, TEST_ACTOR_NAME } = require("./support/fixtures");
-const { joinAsTester, openGmAndTester } = require("./support/session");
+const { joinAsTester, prepareGmAndTester } = require("./support/session");
 const { recordAnnouncements, getAnnouncements } = require("./support/announcements");
 const { addToCombat, endAllCombats, getInitiative, setInitiativePrompt } = require("./support/combat");
 const { BOTH_SHEETS, setCharacterSheetClass } = require("./support/sheets");
@@ -9,9 +9,9 @@ const { rollNormalWithEnter } = require("./support/flows");
 
 const NO_COMBAT = "No combat is running. Your GM needs to start an encounter first.";
 
-test("adding a character to combat prompts only its player to roll initiative", async ({ page, browser }) =>
+test("adding a character to combat prompts only its player to roll initiative", async ({ page, gmPage }) =>
 {
-    const { gmContext, gmPage } = await openGmAndTester(page, browser);
+    await prepareGmAndTester(page, gmPage);
 
     try
     {
@@ -35,13 +35,12 @@ test("adding a character to combat prompts only its player to roll initiative", 
     finally
     {
         await endAllCombats(gmPage).catch(() => undefined);
-        await gmContext.close();
     }
 });
 
-test("the initiative prompt closes when the GM rolls for the player", async ({ page, browser }) =>
+test("the initiative prompt closes when the GM rolls for the player", async ({ page, gmPage }) =>
 {
-    const { gmContext, gmPage } = await openGmAndTester(page, browser);
+    await prepareGmAndTester(page, gmPage);
 
     try
     {
@@ -59,13 +58,12 @@ test("the initiative prompt closes when the GM rolls for the player", async ({ p
     finally
     {
         await endAllCombats(gmPage).catch(() => undefined);
-        await gmContext.close();
     }
 });
 
-test("the initiative shortcut rolls with the sheet's bonus and refuses a second roll", async ({ page, browser }) =>
+test("the initiative shortcut rolls with the sheet's bonus and refuses a second roll", async ({ page, gmPage }) =>
 {
-    const { gmContext, gmPage } = await openGmAndTester(page, browser);
+    await prepareGmAndTester(page, gmPage);
 
     try
     {
@@ -106,15 +104,14 @@ test("the initiative shortcut rolls with the sheet's bonus and refuses a second 
     {
         await setInitiativePrompt(page, true).catch(() => undefined);
         await endAllCombats(gmPage).catch(() => undefined);
-        await gmContext.close();
     }
 });
 
 for (const sheetKind of BOTH_SHEETS)
 {
-    test(`the sheet's initiative control is labelled and opens the roll${sheetKind.suffix}`, async ({ page, browser }) =>
+    test(`the sheet's initiative control is labelled and opens the roll${sheetKind.suffix}`, async ({ page, gmPage }) =>
     {
-        const { gmContext, gmPage } = await openGmAndTester(page, browser);
+        await prepareGmAndTester(page, gmPage);
 
         try
         {
@@ -143,7 +140,6 @@ for (const sheetKind of BOTH_SHEETS)
         {
             await setInitiativePrompt(page, true).catch(() => undefined);
             await endAllCombats(gmPage).catch(() => undefined);
-            await gmContext.close();
         }
     });
 }
